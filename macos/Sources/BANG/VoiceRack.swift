@@ -5,7 +5,18 @@ struct VoiceRack: View {
     @Environment(\.uiScale) private var z
     @EnvironmentObject var model: AppModel
 
+    /// Peu de voix : de grands pads ; beaucoup : des rangées serrées.
+    private func padHeight(_ height: CGFloat) -> CGFloat {
+        let rows = CGFloat(max(1, model.session.voices.filter { !$0.isCC }.count))
+        return min(76 * z, max(34 * z, (height - 34 * z) / rows - 11 * z))
+    }
+
     var body: some View {
+        GeometryReader { geo in list(padHeight(geo.size.height)) }
+            .background(Theme.bg)
+    }
+
+    private func list(_ tall: CGFloat) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 GroupBar()
@@ -14,13 +25,12 @@ struct VoiceRack: View {
                     if v.isCC {
                         CCRow(voice: v)
                     } else {
-                        VoiceRow(index: i, voice: v)
+                        VoiceRow(index: i, voice: v, tall: tall)
                     }
                     Rectangle().fill(Theme.line.opacity(0.6)).frame(height: 1)
                 }
             }
         }
-        .background(Theme.bg)
     }
 }
 
@@ -45,6 +55,8 @@ struct VoiceRow: View {
     @EnvironmentObject var play: PlayState
     let index: Int
     let voice: Voice
+    /// Hauteur des pads : elle suit le nombre de voix.
+    let tall: CGFloat
     @StateObject private var draft = Box("")
 
     private var s: BangSession { model.session }
@@ -52,18 +64,18 @@ struct VoiceRow: View {
     private var locked: Bool { s.locked.contains(index) }
     private var audible: Bool { s.isAudible(index) }
 
-    private var flash: Double {
-        guard model.isPlaying, let t = play.hits[index] else { return 0 }
-        return max(0, 1 - (Player.now() - t) / 0.18)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8 * z) {
             HStack(spacing: 10 * z) {
-                Circle()
-                    .fill(Theme.accent.opacity(flash))
-                    .overlay(Circle().stroke(Theme.dim, lineWidth: 1))
-                    .frame(width: 8 * z, height: 8 * z)
+                Button { model.strike(index) } label: {
+                    DrumIcon(instrument: instrument, hit: play.hits[index])
+                        .frame(width: min(66 * z, tall * 1.2 + 3 * z), height: min(60 * z, tall + 4 * z))
+                        .opacity(audible ? 1 : 0.35)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Taper dessus : \(instrument.name) \(voice.label)")
+                .accessibilityLabel("Jouer \(voice.label), \(instrument.name)")
 
                 VStack(alignment: .leading, spacing: 2 * z) {
                     Text(voice.label)
@@ -72,19 +84,19 @@ struct VoiceRow: View {
                         .lineLimit(1)
                     Text(meta)
                         .font(Theme.mono(9 * z))
-                        .foregroundStyle(Theme.dim)
+                        .foregroundStyle(Theme.muted)
                         .lineLimit(1)
                 }
-                .frame(width: 110 * z, alignment: .leading)
+                .frame(width: 96 * z, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture { model.selectedVoice = expanded ? nil : index }
 
                 DNAGrid(dna: voice.dna, babka: voice.isBabka || !DNA.isPlain(voice.dna),
                         playStep: model.isPlaying ? play.step : nil,
-                        dimmed: !audible, locked: locked) { step in
+                        dimmed: !audible, locked: locked, span: span) { step in
                     model.session.cycleStep(index, step)
                 }
-                .frame(height: 26 * z)
+                .frame(height: tall)
 
                 HStack(spacing: 4 * z) {
                     toggle("L", on: locked, help: "Verrouiller (protégé de Générer / Varier)") {
@@ -100,9 +112,19 @@ struct VoiceRow: View {
             if expanded { detail }
         }
         .padding(.horizontal, 14 * z)
-        .padding(.vertical, 8 * z)
-        .background(expanded ? Theme.panel : Color.clear)
+        .padding(.vertical, 5 * z)
+        .background(expanded ? Color(hex: 0x1C1917) : Mat.plate)
+        .overlay(alignment: .leading) { if expanded { Rectangle().fill(Theme.accent).frame(width: 3 * z) } }
     }
+
+    /// Largeur commune des grilles, en steps : tous les pads ont la même taille,
+    /// et une voix plus courte montre ses reprises en fantôme (polymétrie).
+    private var span: Int {
+        let lengths = s.voices.filter { !$0.isCC && !$0.isBabka && DNA.isPlain($0.dna) }.map(\.dna.count)
+        return max(voice.dna.count, min(32, lengths.max() ?? 1))
+    }
+
+    private var instrument: Instrument { Instrument(voice: voice, note: s.renderInput().outputNote(for: voice)) }
 
     private var meta: String {
         let input = s.renderInput()
@@ -225,7 +247,7 @@ struct VoiceRow: View {
                     .frame(width: 90 * z)
                 }
                 Spacer()
-                Text(voice.type).font(Theme.mono(9 * z)).foregroundStyle(Theme.dim)
+                Text(voice.type).font(Theme.mono(9 * z)).foregroundStyle(Theme.muted)
             }
         }
         .padding(.leading, 18 * z)
@@ -289,6 +311,7 @@ struct DNAGrid: View {
     let playStep: Int?
     let dimmed: Bool
     let locked: Bool
+    var span = 0
     let onTap: (Int) -> Void
 
     private var cells: [(cell: DNACell, sym: Character, width: Double)] {
@@ -305,11 +328,12 @@ struct DNAGrid: View {
     var body: some View {
         let cells = self.cells
         let total = max(1e-9, cells.reduce(0) { $0 + $1.width })
+        let shown = babka ? total : max(total, Double(span))
         GeometryReader { geo in
             Canvas { ctx, size in
                 guard !cells.isEmpty else { return }
-                let unit = size.width / total
-                let gap: CGFloat = unit > 8 ? 2 : 1
+                let unit = size.width / shown
+                let gap: CGFloat = unit > 14 ? 3 * z : unit > 8 ? 2 : 1
                 // Position de lecture dans le pattern (en steps)
                 var playPos: Double? = nil
                 if let p = playStep { playPos = Double(p).truncatingRemainder(dividingBy: total) }
@@ -317,63 +341,74 @@ struct DNAGrid: View {
                 var unitCount = 0.0
                 for c in cells {
                     let w = c.width * unit
-                    let rect = CGRect(x: x + gap / 2, y: 2, width: max(1, w - gap), height: size.height - 4)
+                    let rect = CGRect(x: x + gap / 2, y: 2, width: max(1, w - gap), height: size.height - 7 * z)
                     let isPlay = playPos.map { $0 >= unitCount - 1e-9 && $0 < unitCount + c.width - 1e-9 } ?? false
-                    draw(&ctx, c.sym, rect, play: isPlay)
-                    // Repère de temps (toutes les 4 steps)
-                    if !babka, Int(unitCount) % 4 == 0 {
-                        ctx.fill(Path(CGRect(x: x + gap / 2, y: size.height - 1, width: max(1, w - gap), height: 1)),
-                                 with: .color(Theme.dim))
+                    draw(&ctx, c.sym, rect, play: isPlay, beat: Int(unitCount) / 4 % 2 == 0)
+                    // Un voyant sous le premier pad de chaque temps ; il s'allume au passage.
+                    if babka ? isPlay : Int(unitCount) % 4 == 0 || isPlay {
+                        ctx.fill(Path(roundedRect: CGRect(x: rect.minX, y: size.height - 2.5 * z, width: rect.width, height: 2 * z), cornerRadius: z),
+                                 with: .color(isPlay ? Theme.accent : Theme.dim))
                     }
                     x += w
                     unitCount += c.width
+                }
+                // Les reprises d'une voix courte, en fantôme.
+                var ghost = ctx
+                ghost.opacity = 0.28
+                var i = cells.count
+                while !babka, i < Int(shown) {
+                    let c = cells[i % cells.count]
+                    draw(&ghost, c.sym, CGRect(x: CGFloat(i) * unit + gap / 2, y: 2, width: max(1, unit - gap), height: size.height - 7 * z), play: false, beat: i / 4 % 2 == 0)
+                    if i % 4 == 0 {
+                        ctx.fill(Path(CGRect(x: CGFloat(i) * unit + gap / 2, y: size.height - 2.5 * z, width: max(1, unit - gap), height: 2 * z)), with: .color(Theme.line))
+                    }
+                    i += 1
                 }
             }
             .opacity(dimmed ? 0.35 : 1)
             .contentShape(Rectangle())
             .gesture(SpatialTapGesture().onEnded { v in
                 guard !babka, !locked, !cells.isEmpty else { return }
-                let idx = Int(v.location.x / (geo.size.width / total))
-                if idx >= 0 && idx < cells.count { onTap(idx) }
+                let idx = Int(v.location.x / (geo.size.width / shown))
+                if idx >= 0 && idx < Int(shown) { onTap(idx % cells.count) }
             })
         }
         .help(babka ? "Pattern Babka — édition via le champ DNA (clic sur le nom)" :
-                      "Clic : - → x → ? → ↺ → ░")
+                      "Clic : - → x → ? → ↺ → ░. Pads pâles : la voix est plus courte, elle recommence.")
     }
 
-    private func draw(_ ctx: inout GraphicsContext, _ sym: Character, _ r: CGRect, play: Bool) {
-        let ink = play ? Theme.accent : Theme.ink
-        let box = Path(roundedRect: r, cornerRadius: 2)
+    /// Un pad en caoutchouc : clair s'il frappe, sombre s'il se tait.
+    private func draw(_ ctx: inout GraphicsContext, _ sym: Character, _ r: CGRect, play: Bool, beat: Bool) {
+        let radius = min(3.5 * z, r.width / 4), h = r.height - 3 * z
+        let on = sym != "-", press = play ? 2 * z : 0
+        let face = CGRect(x: r.minX, y: r.minY + press, width: r.width, height: h), top = Path(roundedRect: face, cornerRadius: radius)
+        let light = play ? Theme.accent : Mat.paper, dark = beat ? Color(hex: 0x37322E) : Color(hex: 0x26221F)
+        // La tranche, qu'on ne voit plus quand le pad est enfoncé.
+        ctx.fill(Path(roundedRect: CGRect(x: r.minX, y: r.minY + 3 * z, width: r.width, height: h), cornerRadius: radius),
+                 with: .color(on ? (play ? Mat.rust : Color(hex: 0x8E877B)) : .black))
+        ctx.fill(top, with: .color(sym == "x" ? light : on ? Color(hex: 0x4A433D) : dark))
+        var c = ctx; c.clip(to: top)
         switch sym {
-        case "x":
-            ctx.fill(box, with: .color(ink.opacity(play ? 1 : 0.88)))
-        case "?":
-            ctx.stroke(box, with: .color(ink.opacity(0.8)), lineWidth: 1)
-            let half = CGRect(x: r.minX, y: r.midY, width: r.width, height: r.height / 2)
-            ctx.fill(Path(roundedRect: half, cornerRadius: 1), with: .color(ink.opacity(0.55)))
-        case "↺":
-            ctx.fill(box, with: .color(ink.opacity(0.18)))
-            let bw = max(1, r.width / 5)
+        case "?":        // une chance sur deux : à moitié plein
+            c.fill(Path(CGRect(x: face.minX, y: face.midY, width: face.width, height: face.height / 2)), with: .color(light))
+        case "↺":        // trois frappes
+            let gap = max(1, face.width * 0.08), w = (face.width - 4 * gap) / 3
             for k in 0..<3 {
-                let bx = r.minX + r.width * (0.2 + 0.3 * Double(k)) - bw / 2
-                ctx.fill(Path(CGRect(x: bx, y: r.minY + 2, width: bw, height: r.height - 4)), with: .color(ink))
+                c.fill(Path(roundedRect: CGRect(x: face.minX + gap + CGFloat(k) * (w + gap), y: face.minY + 2.5 * z, width: w, height: face.height - 5 * z), cornerRadius: min(1.5 * z, w / 3)), with: .color(light))
             }
-        case "░":
-            // Trame ordonnée 2×2 : rappel du dithering Robōtariis
-            ctx.stroke(box, with: .color(ink.opacity(0.5)), lineWidth: 1)
-            var y = r.minY + 1
-            var row = 0
-            while y < r.maxY - 1 {
-                var px = r.minX + 1 + Double(row % 2) * 2
-                while px < r.maxX - 1 {
-                    ctx.fill(Path(CGRect(x: px, y: y, width: 1.5, height: 1.5)), with: .color(ink.opacity(0.9)))
-                    px += 4
-                }
-                y += 2
-                row += 1
-            }
-        default:
-            ctx.stroke(box, with: .color(play ? Theme.accent : Theme.line), lineWidth: play ? 1.5 : 1)
+        case "░":        // hors du temps : tramé
+            let px = max(1.5, 2 * z)
+            var dots = Path()
+            for row in 0...Int(face.height / px) { for col in 0...Int(face.width / px) where (row + col) % 2 == 0 {
+                dots.addRect(CGRect(x: face.minX + CGFloat(col) * px, y: face.minY + CGFloat(row) * px, width: px, height: px))
+            } }
+            c.fill(dots, with: .color(light))
+        default: break
+        }
+        c.fill(Path(CGRect(x: face.minX, y: face.minY, width: face.width, height: 1)), with: .color(.white.opacity(on ? 0.5 : 0.10)))
+        if play && !on { ctx.stroke(top, with: .color(Theme.accent), lineWidth: 1.5) }
+        if r.width >= 26 * z, sym == "?" {
+            ctx.draw(Text("?").font(Theme.mono(9 * z, .bold)).foregroundColor(light), at: CGPoint(x: face.midX, y: face.minY + face.height * 0.26))
         }
     }
 }

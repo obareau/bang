@@ -166,6 +166,13 @@ final class InternalSynth: @unchecked Sendable {
     private let engine = AVAudioEngine()
     private let synth: AVAudioUnitMIDIInstrument
     private let reverb = AVAudioUnitReverb()
+    /// Tout le son interne y passe avant le volume : c'est là que le vumètre écoute.
+    private let bus = AVAudioMixerNode()
+    let meter = Meter(floor: -60, fall: 45)
+    var volume: Float {
+        get { engine.mainMixerNode.outputVolume }
+        set { engine.mainMixerNode.outputVolume = newValue }
+    }
     private let drums: DrumSynth
     private var drumNode: AVAudioSourceNode!
     private let lock = NSLock()
@@ -209,7 +216,9 @@ final class InternalSynth: @unchecked Sendable {
         engine.attach(synth)
         engine.attach(reverb)
         engine.connect(synth, to: reverb, format: nil)
-        engine.connect(reverb, to: engine.mainMixerNode, format: nil)
+        engine.attach(bus)
+        engine.connect(reverb, to: bus, format: nil)
+        engine.connect(bus, to: engine.mainMixerNode, format: nil)
 
         // Batterie électro : nœud source rendu par DrumSynth, sans réverbe (sec).
         let sr = engine.outputNode.outputFormat(forBus: 0).sampleRate
@@ -228,10 +237,21 @@ final class InternalSynth: @unchecked Sendable {
             return noErr
         }
         engine.attach(drumNode)
-        engine.connect(drumNode, to: engine.mainMixerNode, format: mono)
+        engine.connect(drumNode, to: bus, format: mono)
         // Équilibrage avec le synthé GM (mesuré avec BANG_SELFTEST_AUDIO).
         drums.gain = 0.5
         drumNode.volume = 0.6
+        // Crêtes par tranches de 20 ms : l'aiguille avance à chaque image, pas une fois par bloc.
+        let meter = self.meter
+        bus.installTap(onBus: 0, bufferSize: 1024, format: nil) { buf, _ in
+            guard let ch = buf.floatChannelData else { return }
+            let n = Int(buf.frameLength), sr = buf.format.sampleRate, slice = max(1, Int(sr / 50)), t0 = Meter.now
+            for from in stride(from: 0, to: n, by: slice) {
+                var peak: Float = 0
+                for c in 0..<Int(buf.format.channelCount) { for i in from..<min(n, from + slice) { peak = max(peak, abs(ch[c][i])) } }
+                if peak > 0.001 { meter.hit(Double(20 * log10(peak)), at: t0 + Double(from) / sr) }
+            }
+        }
     }
 
     func start() {

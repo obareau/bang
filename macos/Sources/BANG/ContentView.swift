@@ -35,9 +35,14 @@ struct MainLayout: View {
                 Rectangle().fill(Theme.line).frame(width: 1)
                 VStack(spacing: 0) {
                     VoiceRack()
+                        .overlay { if let t = model.blast { Blast(start: t, chaos: model.session.params.chaos, z: z) } }
                     Rectangle().fill(Theme.line).frame(height: 1)
-                    PianoRoll()
-                        .frame(height: 170 * z)
+                    HStack(spacing: 0) {
+                        PianoRoll()
+                        Rectangle().fill(Theme.line).frame(width: 1)
+                        MasterPanel().frame(width: 262 * z)
+                    }
+                    .frame(height: 178 * z)
                 }
             }
             Rectangle().fill(Theme.line).frame(height: 1)
@@ -190,21 +195,32 @@ struct GeneratorPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10 * z) {
+            Detonator()
+            HStack(spacing: 6 * z) {
+                Button { model.session.varyAll() } label: { Text("VARIER").frame(maxWidth: .infinity) }
+                    .buttonStyle(BangButtonStyle())
+                Button { model.undo() } label: { Text("ANNULER").frame(maxWidth: .infinity) }
+                    .buttonStyle(BangButtonStyle())
+                    .disabled(model.session.history.isEmpty)
+            }
+
             SectionHeader(title: "Mode")
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6 * z), GridItem(.flexible(), spacing: 6 * z)], spacing: 6 * z) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5 * z), count: 3), spacing: 5 * z) {
                 ForEach(Mode.allCases) { m in
                     Button { model.session.params.mode = m } label: {
-                        Text(m.label).frame(maxWidth: .infinity, alignment: .leading).lineLimit(1)
+                        Text(m.label).frame(maxWidth: .infinity).lineLimit(1).minimumScaleFactor(0.75)
                     }
                     .buttonStyle(BangButtonStyle(active: model.session.params.mode == m, compact: true))
                 }
             }
 
             SectionHeader(title: "Paramètres")
-            ParamSlider(label: "CHAOS", value: p.chaos)
-            ParamSlider(label: "GRAVITÉ", value: p.gravity)
-            ParamSlider(label: "CC DEPTH", value: p.ccDepth)
-            ParamSlider(label: "SWING", value: p.swing)
+            HStack(spacing: 0) {
+                Knob(label: "CHAOS", value: p.chaos, normal: 0.3).help("Part de hasard dans le pattern. Glisser vers le haut ou le bas, double-clic : 30")
+                Knob(label: "GRAVITÉ", value: p.gravity, normal: 0.7).help("Attraction des mélodies vers la tonique. Double-clic : 70")
+                Knob(label: "CC DEPTH", value: p.ccDepth, normal: 0.5).help("Ampleur des automations CC. Double-clic : 50")
+                Knob(label: "SWING", value: p.swing, normal: 0).help("Balancement général. Double-clic : 0")
+            }
 
             HStack {
                 Text("STEPS").font(Theme.mono(10 * z)).foregroundStyle(Theme.muted).frame(width: 62 * z, alignment: .leading)
@@ -232,13 +248,13 @@ struct GeneratorPanel: View {
                 Button { model.session.params.transpose = max(-24, model.session.params.transpose - 1) } label: { Text("−") }
                     .buttonStyle(BangButtonStyle(compact: true))
                 Text(model.session.params.transpose == 0 ? "0" : String(format: "%+d", model.session.params.transpose))
-                    .font(Theme.mono(11 * z, .bold)).frame(minWidth: 30 * z)
+                    .font(Theme.mono(11 * z, .bold)).fixedSize().frame(minWidth: 22 * z)
                     .foregroundStyle(model.session.params.transpose == 0 ? Theme.ink : Theme.accent)
                 Button { model.session.params.transpose = min(24, model.session.params.transpose + 1) } label: { Text("+") }
                     .buttonStyle(BangButtonStyle(compact: true))
-                Button { model.session.params.transpose -= 12 } label: { Text("−12") }
+                Button { model.session.params.transpose -= 12 } label: { Text("−12").fixedSize() }
                     .buttonStyle(BangButtonStyle(compact: true)).disabled(model.session.params.transpose <= -12)
-                Button { model.session.params.transpose += 12 } label: { Text("+12") }
+                Button { model.session.params.transpose += 12 } label: { Text("+12").fixedSize() }
                     .buttonStyle(BangButtonStyle(compact: true)).disabled(model.session.params.transpose >= 12)
                 Button { model.session.params.transpose = 0 } label: { Text("0") }
                     .buttonStyle(BangButtonStyle(compact: true)).disabled(model.session.params.transpose == 0)
@@ -297,20 +313,6 @@ struct GeneratorPanel: View {
             }
             .tint(Theme.muted)
 
-            Button { model.generate() } label: {
-                Text("GÉNÉRER  ⌘G").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(BangButtonStyle(prominent: true))
-            .padding(.top, 4 * z)
-
-            HStack(spacing: 6 * z) {
-                Button { model.session.varyAll() } label: { Text("VARIER").frame(maxWidth: .infinity) }
-                    .buttonStyle(BangButtonStyle())
-                Button { model.undo() } label: { Text("ANNULER").frame(maxWidth: .infinity) }
-                    .buttonStyle(BangButtonStyle())
-                    .disabled(model.session.history.isEmpty)
-            }
-
             LivePanel()
 
             SectionHeader(title: "Presets")
@@ -354,13 +356,6 @@ struct GeneratorPanel: View {
                 return e
             }) { Text(model.session.currentKSPPreset.isEmpty ? "Harmonie (KSP)" : "Harmonie : " + model.session.currentKSPPreset) }
             .help("Presets d'harmonie : tonique, gamme, gravité et accords des pistes Keystep Pro")
-
-            HStack(spacing: 6 * z) {
-                Text("KIT").font(Theme.mono(10 * z)).foregroundStyle(Theme.muted).frame(width: 62 * z, alignment: .leading)
-                Segmented(options: DrumKit.allCases, selection: $model.drumKit) { $0.short }
-            }
-            .help("Batterie du synthé interne (canal 10) : General MIDI, ou 808 / 909 synthétisées")
-
 
             if model.session.params.mode == .weather || model.session.weather != nil {
                 SectionHeader(title: "Météo Scaër")

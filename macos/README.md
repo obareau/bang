@@ -25,16 +25,30 @@ Il suffit des Command Line Tools (Swift 6), Xcode n'est pas nécessaire.
 
 ## L'app
 
+![BANG!](../docs/screenshots/shot-macos.png)
+
+Depuis la 1.4.0, l'interface est une machine dessinée, branchée sur ce qui joue vraiment :
+
+- **Le détonateur** : GÉNÉRER s'enfonce, et une explosion tramée découvre le nouveau pattern. Plus il y a de CHAOS, plus ça éclate.
+- **Les instruments** : chaque voix a le sien (caisses, charlestons, cymbale, tom, clavier…), choisi d'après sa note. Il bouge à chaque frappe réelle ; **cliquer dessus le fait sonner**.
+- **Les pads** : plein = `x`, à moitié = `?`, trois barres = `↺`, tramé = `░`. Une voix plus courte que les autres montre ses reprises en pâle. Les rangées grandissent quand il y a peu de voix.
+- **Le rouleau** : le cycle percé dans un papier de piano mécanique, avec le nom des voix (ou les do, dès qu'il y a une mélodie). Les trous s'allument sous la barre de lecture.
+- **Deux vumètres** : le son du synthé interne, avant le volume, et la vélocité des notes jouées.
+- **Potards** : glisser vers le haut ou le bas, double-clic pour la valeur d'origine. **VOLUME** règle le synthé interne ; le MIDI et les exports n'en dépendent pas.
+- **Les mémoires** : des cartouches où l'on voit le pattern rangé.
+
+![Le détail d'une voix](../docs/screenshots/shot-macos-voix.png)
+
 - **Générer** (⌘G) selon les 14 modes, avec chaos, gravité, CC depth, swing, steps, gamme, seed figeable
 - **Grille DNA cliquable** : chaque clic fait tourner `- → x → ? → ↺ → ░` ; les voix Babka s'éditent au clavier (clic sur le nom de la voix)
 - Par voix : verrouillage, mute, solo, densité, drop, swing, canal MIDI, accord (voix mélodiques), et les transforms (varier, régénérer, inverser, rotation, miroir, doubler, diviser, euclide, copier/coller)
 - **Édition fine par voix** (clic sur le nom) :
-  - **lanes VÉL et PROB** dessinées à la souris, une barre par step (⌥ + glisser efface, le contour montre la valeur du symbole) ;
+  - **lanes VÉL et PROB** dessinées à la souris, une barre par step (⌥ + glisser efface, le gris montre la valeur du symbole) ;
   - **longueur** de la voix (polymétrie), gardée aux générations suivantes ;
   - **décalage** de phase, **Thin** ÷2 / ÷4 ;
   - **note** de sortie (noms de batterie General MIDI ou chromatique).
 
-  Les p-locks des modes synthé s'affichent dans le **piano-roll** (bande du bas, en orange pour la voix sélectionnée).
+  Les p-locks des modes synthé s'affichent dans le **rouleau** (bande du bas, en orange pour la voix sélectionnée).
 - **Ratchets, conditions, p-locks** (détail d'une voix) :
   - lane **RATCH** (1 à 8 répétitions par step) avec **DECAY** (roulement qui s'éteint) et **VARIATION** (vélocité qui dérive, hauteur qui glisse sur la chaîne de Markov) ;
   - **CONDITION** façon Elektron : `1:2`, `2:4`… (un cycle sur N), 1er cycle, sauf 1er, **FILL**, sauf FILL ;
@@ -45,7 +59,7 @@ Il suffit des Command Line Tools (Swift 6), Xcode n'est pas nécessaire.
 - **Réglages avancés** (VÉLOCITÉ & TIMING) : **polyphonie max** (N voix par step), **entropie temporelle** (jitter tiré de l'horloge système, comme le webapp), interpolation des p-locks
 - **Presets** : 10 machines intégrées + **mappings personnels** (enregistrer / supprimer) ; **Harmonie (KSP)** : 5 presets (Dark Penta, Dorian Jazz, Phrygian Noise, Lydian Dream, Blues Minor) + harmonies personnelles. Stockés dans `~/Library/Application Support/BANG/presets.json`
 - **Lecture** (Espace) : horloge sur un thread temps réel. Chaque cycle est re-tiré, donc les `?`, le Markov et les drops varient d'un tour à l'autre ; une édition s'entend tout de suite
-- **Batterie électro** : kits **808** et **909** recréés par synthèse analogique (oscillateurs, bruit, filtres, sans échantillons), ou le kit General MIDI. Choix dans KIT (section Presets) ou dans le menu des sorties ; ils jouent le canal 10
+- **Batterie électro** : kits **808** et **909** recréés par synthèse analogique (oscillateurs, bruit, filtres, sans échantillons), ou le kit General MIDI. Choix dans KIT (sous les vumètres) ou dans le menu des sorties ; ils jouent le canal 10
 - **Jeu live** (section LIVE) :
   - **Horloge** : tap tempo (médiane des 5 derniers taps) ou **synchro MIDI clock** sur une source au choix — tempo mesuré sur l'horloge entrante, Start / Continue / Stop suivis, notes calées sur les impulsions (24 ppq) ;
   - **Évolution** automatique : une variation tous les 1, 2, 4 ou 8 cycles ;
@@ -57,7 +71,7 @@ Il suffit des Command Line Tools (Swift 6), Xcode n'est pas nécessaire.
   - **AUTO** : change de mémoire tous les N cycles, tirage pondéré (poids 1 à 9 dans le clic droit).
   - **SONG** : enchaînement, ex. `1x4 2x2 3` (mémoire 1 × 4 cycles, 2 × 2, 3 × 1, puis reboucle).
   - Clic droit sur une case : jouer (avec ou sans fondu), remplacer, copier dans A ou B, poids, vider.
-- **A ↔ B** (crossfader) : deux patterns aux extrémités d'un crossfader. À gauche A, à droite B ; entre les deux, les rythmes se mélangent (« A 65 % · B 35 % »). Clic sur A ou B : y aller. **GLISSER** fait partir le crossfader tout seul vers l'autre côté en 2 à 16 cycles. Clic droit : remplacer, copier dans une mémoire, vider, échanger A et B. En OSC : `/bang/ab f` (0 = A, 1 = B) et `/bang/glide`.
+- **A ↔ B** (crossfader) : deux patterns aux extrémités d'un crossfader. À gauche A, à droite B ; entre les deux, les rythmes se mélangent (« A 65 % · B 35 % ») ; pendant ce mélange, les pads montrent A et le rouleau ce qui joue. Clic sur A ou B : y aller. **GLISSER** fait partir le crossfader tout seul vers l'autre côté en 2 à 16 cycles. Clic droit : remplacer, copier dans une mémoire, vider, échanger A et B. En OSC : `/bang/ab f` (0 = A, 1 = B) et `/bang/glide`.
 
   Les changements de fin de cycle sont préparés un peu à l'avance pour tomber pile sur le premier temps. Les mémoires, poids, A/B et LFO sont sauvegardés avec la session.
 - **Connexions** (bouton CONNEXIONS) :

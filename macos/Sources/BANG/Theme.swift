@@ -67,12 +67,18 @@ struct BangButtonStyle: ButtonStyle {
             .frame(minHeight: (compact ? 20 : 26) * z)
             .foregroundStyle(prominent ? Theme.bg : (active ? Theme.accent : Theme.ink))
             .background(
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(prominent ? Theme.accent : (active ? Theme.accent.opacity(0.12) : Color.clear))
+                // Une touche : le dessus, son arête claire, et sa tranche en dessous.
+                ZStack {
+                    RoundedRectangle(cornerRadius: 3 * z).fill(prominent || active ? Mat.rust : Color.black)
+                    RoundedRectangle(cornerRadius: 3 * z)
+                        .fill(prominent ? Theme.accent : (active ? Color(hex: 0x3A2213) : Mat.rubber))
+                        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(prominent ? 0.3 : 0.10)).frame(height: 1).padding(.horizontal, 2) }
+                        .padding(.bottom, configuration.isPressed ? 0 : 2 * z)
+                }
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 3)
-                    .stroke(prominent ? Theme.accent : (active ? Theme.accent : Theme.line), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 3 * z)
+                    .stroke(prominent || active ? Theme.accent : Theme.line, lineWidth: 1)
             )
             .opacity(configuration.isPressed ? 0.6 : 1)
             .contentShape(Rectangle())

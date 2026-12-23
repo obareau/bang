@@ -77,11 +77,13 @@ struct BangSlider: View {
             let knob = 11 * z
             let w = max(1, geo.size.width - knob)
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.line).frame(height: 3 * z)
-                Capsule().fill(Theme.accent).frame(width: knob / 2 + w * t, height: 3 * z)
-                Circle()
-                    .fill(Theme.ink)
-                    .frame(width: knob, height: knob)
+                Capsule().fill(Color.black).frame(height: 4 * z)
+                Capsule().fill(Theme.accent).frame(width: knob / 2 + w * t, height: 4 * z)
+                RoundedRectangle(cornerRadius: 2 * z)      // un bouton de fader, avec son trait
+                    .fill(Mat.paper)
+                    .overlay { Rectangle().fill(Mat.print.opacity(0.6)).frame(width: 1) }
+                    .shadow(color: .black, radius: 0, y: 1.5 * z)
+                    .frame(width: knob, height: 14 * z)
                     .offset(x: w * t)
             }
             .frame(maxHeight: .infinity)
@@ -105,7 +107,7 @@ struct Segmented<T: Hashable>: View {
     var body: some View {
         HStack(spacing: 3 * z) {
             ForEach(options, id: \.self) { o in
-                Button { selection = o } label: { Text(title(o)).frame(maxWidth: .infinity) }
+                Button { selection = o } label: { Text(title(o)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity) }
                     .buttonStyle(BangButtonStyle(active: selection == o, compact: true))
             }
         }

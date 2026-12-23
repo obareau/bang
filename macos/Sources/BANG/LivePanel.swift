@@ -83,28 +83,39 @@ struct PadView: View {
     /// Fondu en cours vers cette case (0…1).
     var progress: Double? = nil
     var badge: String? = nil
+    /// Le pattern rangé, dessiné en petit sur la case.
+    var voices: [Voice] = []
 
     var body: some View {
-        Text(title)
-            .font(Theme.mono(10 * z, .bold))
-            .frame(maxWidth: .infinity, minHeight: 24 * z)
-            .foregroundStyle(current ? Theme.bg : (filled ? Theme.accent : (armed ? Theme.accent.opacity(0.7) : Theme.dim)))
-            .background(RoundedRectangle(cornerRadius: 3)
-                .fill(current ? Theme.accent : (armed ? Theme.accent.opacity(0.10) : Color.clear)))
+        VStack(spacing: 2 * z) {
+            Text(title).font(Theme.mono(10 * z, .bold)).frame(maxWidth: .infinity, alignment: .leading)
+            if filled { MiniPattern(voices: voices, color: current ? Mat.print : Mat.print.opacity(0.75)).equatable() } else { Spacer(minLength: 0) }
+        }
+            .padding(.horizontal, 5 * z).padding(.top, 2 * z).padding(.bottom, 6 * z)
+            .frame(maxWidth: .infinity).frame(height: 42 * z)
+            .foregroundStyle(filled ? Mat.print : (armed ? Theme.accent : Theme.dim))
+            // Une cartouche : claire quand elle contient un pattern, orange quand on la joue.
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 3 * z).fill(filled ? (current ? Mat.rust : Color(hex: 0x8E877B)) : .black)
+                    RoundedRectangle(cornerRadius: 3 * z).fill(current ? Theme.accent : filled ? Mat.paper : armed ? Color(hex: 0x3A2213) : Mat.rubber2)
+                        .padding(.bottom, current ? 0 : 3 * z)
+                }
+            }
             .overlay(RoundedRectangle(cornerRadius: 3)
-                .strokeBorder(filled || armed ? Theme.accent : Theme.line,
+                .strokeBorder(armed ? Theme.accent : filled ? Color.clear : Theme.line,
                               style: StrokeStyle(lineWidth: 1, dash: armed ? [3 * z, 2 * z] : [])))
             .overlay(alignment: .topTrailing) {
                 if modified {
                     Circle().fill(Theme.accent).frame(width: 5 * z, height: 5 * z).padding(3 * z)
                 } else if let badge {
-                    Text(badge).font(Theme.mono(7 * z)).foregroundStyle(current ? Theme.bg : Theme.muted).padding(2 * z)
+                    Text(badge).font(Theme.mono(8 * z, .bold)).foregroundStyle(Mat.print).padding(2 * z)
                 }
             }
             .overlay(alignment: .bottomLeading) {
                 if let p = progress {
                     GeometryReader { g in
-                        Rectangle().fill(Theme.accent)
+                        Rectangle().fill(Color(hex: 0xC2500A))
                             .frame(width: g.size.width * max(0.08, p), height: 3 * z)
                             .frame(maxHeight: .infinity, alignment: .bottom)
                     }
@@ -123,7 +134,8 @@ struct MemoriesBlock: View {
     private var option: Bool { NSEvent.modifierFlags.contains(.option) }
 
     var body: some View {
-        let playing = model.playingMemory
+        // Pendant un mélange A ↔ B, on ne joue aucune mémoire telle quelle.
+        let playing = model.abFadePosition == nil ? model.playingMemory : nil
         VStack(alignment: .leading, spacing: 8 * z) {
             SectionHeader(title: "Mémoires")
 
@@ -138,8 +150,8 @@ struct MemoriesBlock: View {
             .buttonStyle(BangButtonStyle(active: model.storeArmed, prominent: model.storeArmed, compact: true))
             .help("Range le pattern courant : clique ce bouton, puis la case voulue (mémoire 1–8, A ou B). Raccourci : ⌥ clic sur la case. Re-cliquer ici annule.")
 
-            HStack(spacing: 5 * z) {
-                ForEach(0..<8, id: \.self) { i in pad(i, playing: playing) }
+            ForEach([0, 4], id: \.self) { row in
+                HStack(spacing: 5 * z) { ForEach(row..<row + 4, id: \.self) { i in pad(i, playing: playing) } }
             }
 
             HStack(spacing: 6 * z) {
@@ -209,7 +221,8 @@ struct MemoriesBlock: View {
                        modified: filled && playing != i && model.memBase == i,
                        armed: model.storeArmed,
                        progress: model.morph?.slot == i ? model.morph?.progress : nil,
-                       badge: model.autoAdvance && filled && weight > 1 ? "\(weight)" : nil)
+                       badge: model.autoAdvance && filled && weight > 1 ? "×\(weight)" : nil,
+                       voices: slot?.voices ?? [])
             .onTapGesture { model.memoryTapped(i, store: option) }
             .help(help(i, slot))
             .contextMenu {
@@ -247,6 +260,7 @@ struct MemoriesBlock: View {
             let done = Int((m.progress * Double(m.cycles)).rounded())
             return "Fondu vers la mémoire \(m.slot + 1) · cycle \(done)/\(m.cycles)"
         }
+        if model.abFadePosition != nil { return "Mélange A ↔ B : les pads montrent A, le rouleau ce qui joue." }
         if let p = playing { return "▶ Tu joues la mémoire \(p + 1)." }
         if let b = model.memBase, model.session.slots[b] != nil {
             return "Mémoire \(b + 1) modifiée (non enregistrée) · ⌥ clic sur \(b + 1) pour la mettre à jour."
@@ -297,8 +311,9 @@ struct ABBlock: View {
     private func pad(_ b: Bool, _ pos: Double?) -> some View {
         let name = b ? "B" : "A"
         let filled = (b ? model.session.slotB : model.session.slotA) != nil
-        return PadView(title: name, filled: filled, current: pos == (b ? 1 : 0), armed: model.storeArmed)
-            .frame(width: 34 * z)
+        return PadView(title: name, filled: filled, current: pos == (b ? 1 : 0), armed: model.storeArmed,
+                       voices: (b ? model.session.slotB : model.session.slotA)?.voices ?? [])
+            .frame(width: 54 * z)
             .onTapGesture { model.abTapped(b, store: option) }
             .help(filled
                   ? "\(name) : clic pour y aller (crossfader tout \(b ? "à droite" : "à gauche")) · ⌥ clic : remplacer par le pattern courant · clic droit : options"
@@ -343,21 +358,24 @@ struct Crossfader: View {
 
     var body: some View {
         GeometryReader { geo in
-            let knob = 12 * z
+            let knob = 17 * z
             let w = max(1, geo.size.width - knob)
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.line).frame(height: 4 * z)
+                Capsule().fill(Color.black).frame(height: 5 * z)
                 ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { t in
                     Rectangle().fill(Theme.dim)
-                        .frame(width: 1, height: (t == 0.5 ? 12 : 8) * z)
+                        .frame(width: 1, height: (t == 0.5 ? 30 : 22) * z)
                         .offset(x: knob / 2 + w * t)
                 }
                 if let p = position {
-                    Capsule().fill(Theme.accent.opacity(0.5))
-                        .frame(width: knob / 2 + w * p, height: 4 * z)
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(enabled ? Theme.accent : Theme.dim)
-                        .frame(width: knob, height: 20 * z)
+                    // Le bouton d'une table de mixage : strié, un trait orange au milieu.
+                    RoundedRectangle(cornerRadius: 2 * z)
+                        .fill(LinearGradient(colors: [Color(white: 0.28), Color(white: 0.62), Color(white: 0.28)], startPoint: .leading, endPoint: .trailing))
+                        .overlay { HStack(spacing: 2 * z) { ForEach(0..<5, id: \.self) { k in
+                            Rectangle().fill(k == 2 ? (enabled ? Theme.accent : Theme.dim) : Color.black.opacity(0.5)).frame(width: (k == 2 ? 2 : 1) * z)
+                        } } }
+                        .shadow(color: .black, radius: 0, y: 2 * z)
+                        .frame(width: knob, height: 32 * z)
                         .offset(x: w * p)
                 }
             }
@@ -367,7 +385,7 @@ struct Crossfader: View {
                 onChange(min(1, max(0, (g.location.x - knob / 2) / w)))
             })
         }
-        .frame(height: 24 * z)
+        .frame(height: 42 * z)
         .opacity(enabled ? 1 : 0.5)
         .help("Crossfader : à gauche A, à droite B. Entre les deux, les rythmes de A et B se mélangent voix par voix.")
     }

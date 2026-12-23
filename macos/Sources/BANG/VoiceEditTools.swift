@@ -116,20 +116,27 @@ struct LaneEditor: View {
                 Canvas { ctx, size in
                     guard !cells.isEmpty else { return }
                     let w = size.width / CGFloat(cells.count)
+                    // Du papier quadrillé : un filet par quart, un trait par temps.
+                    ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 3 * z), with: .color(Mat.paper))
+                    for q in 1..<4 {
+                        ctx.fill(Path(CGRect(x: 0, y: size.height * CGFloat(q) / 4, width: size.width, height: 0.5)), with: .color(Mat.print.opacity(0.15)))
+                    }
                     for (i, c) in cells.enumerated() {
                         let x = CGFloat(i) * w
-                        let frame = CGRect(x: x + 1, y: 0, width: max(1, w - 2), height: size.height)
-                        ctx.fill(Path(CGRect(x: frame.minX, y: size.height - 1, width: frame.width, height: 1)),
-                                 with: .color(Theme.line))
-                        if let g = ghost(c) {
-                            let h = size.height * CGFloat(g) / CGFloat(maxValue)
-                            ctx.stroke(Path(CGRect(x: frame.minX, y: size.height - h, width: frame.width, height: h)),
-                                       with: .color(Theme.dim), lineWidth: 1)
+                        let frame = CGRect(x: x + 1.5, y: 0, width: max(1, w - 3), height: size.height)
+                        if i > 0, i % 4 == 0 {
+                            ctx.fill(Path(CGRect(x: x - 0.5, y: 0, width: 1, height: size.height)), with: .color(Mat.print.opacity(0.35)))
                         }
-                        if i < values.count, values[i] > 0 {
+                        let mine = i < values.count && values[i] > 0
+                        if let g = ghost(c) {
+                            let h = max(2, size.height * CGFloat(g) / CGFloat(maxValue))
+                            ctx.fill(Path(CGRect(x: frame.minX, y: size.height - h, width: frame.width, height: h)),
+                                     with: .color(Mat.print.opacity(mine ? 0.12 : 0.32)))
+                        }
+                        if mine {
                             let h = size.height * CGFloat(values[i]) / CGFloat(maxValue)
                             ctx.fill(Path(CGRect(x: frame.minX, y: size.height - h, width: frame.width, height: h)),
-                                     with: .color(Theme.accent.opacity(0.85)))
+                                     with: .color(Theme.accent))
                         }
                     }
                 }
@@ -148,12 +155,12 @@ struct LaneEditor: View {
                     if arr != values { onChange(Array(arr.prefix(cells.count))) }
                 })
             }
-            .frame(height: 30 * z)
+            .frame(height: 38 * z)
             Button { onChange([]) } label: { Text("×") }
                 .buttonStyle(BangButtonStyle(compact: true))
                 .help("Effacer la lane")
                 .disabled(!values.contains { $0 > 0 })
         }
-        .help("Glisser pour dessiner · ⌥ + glisser pour effacer · contour = valeur du symbole")
+        .help("Glisser pour dessiner · ⌥ + glisser pour effacer · gris = valeur du symbole")
     }
 }

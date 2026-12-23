@@ -64,6 +64,38 @@ final class AppModel: ObservableObject {
     func zoomIn() { zoom = min(2, (zoom * 1.1 * 100).rounded() / 100) }
     func zoomOut() { zoom = max(0.6, (zoom / 1.1 * 100).rounded() / 100) }
     @Published private(set) var preview: [MIDIEvent] = []
+    /// Volume du synthé interne (0…1) ; le MIDI et les exports n'en dépendent pas.
+    @Published var volume: Double = UserDefaults.standard.object(forKey: "volume") == nil ? 1 : UserDefaults.standard.double(forKey: "volume") {
+        didSet { UserDefaults.standard.set(volume, forKey: "volume"); synth.volume = Float(volume) }
+    }
+    /// Instant de l'explosion en cours (GÉNÉRER), nil au repos.
+    @Published private(set) var blast: Double?
+    let midiMeter = Meter(floor: 0, fall: 190)
+
+    private func explode() {
+        let t = Meter.now
+        blast = t
+        DispatchQueue.main.asyncAfter(deadline: .now() + Blast.length + 0.05) { [weak self] in
+            if self?.blast == t { self?.blast = nil }
+        }
+    }
+
+    /// Fait sonner une voix, comme un coup sur l'instrument (même son et même sortie qu'en lecture).
+    func strike(_ index: Int) {
+        guard session.voices.indices.contains(index) else { return }
+        let v = session.voices[index], input = session.renderInput()
+        let ch = UInt8(input.channel(for: v) & 15), note = UInt8(max(0, min(127, v.isMelodic ? max(36, v.note) : input.outputNote(for: v))))
+        if internalSynthOn { synth.start() }
+        send(0x90 | ch, note, 110, index)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in self?.send(0x80 | ch, note, 0, index) }
+        play.hits[index] = Player.now()
+    }
+
+    private func send(_ s: UInt8, _ d1: UInt8, _ d2: UInt8, _ voice: Int) {
+        midi.send(s, d1, d2, to: router.endpoint(for: voice))
+        synth.send(s, d1, d2)
+        if s & 0xF0 == 0x90 { midiMeter.hit(Double(d2)) }
+    }
 
     let play = PlayState()
     let router = PortRouter()
@@ -83,7 +115,7 @@ final class AppModel: ObservableObject {
     let synth = InternalSynth()
     private lazy var player: Player = {
         let midi = self.midi, synth = self.synth
-        let router = self.router
+        let router = self.router, meter = midiMeter
         return Player { s, d1, d2, voice in
             if voice == -2 {
                 midi.send(s, d1, d2)
@@ -92,6 +124,7 @@ final class AppModel: ObservableObject {
                 midi.send(s, d1, d2, to: router.endpoint(for: voice))
             }
             synth.send(s, d1, d2)
+            if s & 0xF0 == 0x90 && d2 > 0 { meter.hit(Double(d2)) }
         }
     }()
     private var poll: AnyCancellable?
@@ -121,6 +154,7 @@ final class AppModel: ObservableObject {
             self?.refreshClockSources()
         }
         synth.kit = drumKit
+        synth.volume = Float(volume)
         if internalSynthOn { synth.start() }
 
         if let data = try? Data(contentsOf: Self.stateURL),
@@ -179,10 +213,12 @@ final class AppModel: ObservableObject {
                 status = w.map { String(format: "Scaër : %.1f °C, vent %.0f km/h", $0.temperature, $0.windSpeed) }
                     ?? "Hors-ligne : météo neutre (10 °C / 10 km/h)."
                 session.generate()
+                explode()
             }
             return
         }
         session.generate()
+        explode()
         memBase = nil
         status = "\(session.params.mode.label) · seed \(session.lastSeed.prefix(12))…"
     }
@@ -216,7 +252,7 @@ final class AppModel: ObservableObject {
             let (step, steps, _, hits) = player.status()
             if play.step != step { play.step = step }
             if play.steps != steps { play.steps = steps }
-            play.hits = hits
+            if play.hits != hits { play.hits = hits }
             if syncOn {
                 let bpm = player.clockBPM
                 let old = self.clockBPM
